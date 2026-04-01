@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "BTC Polymarket Analyzer"
+version = "1.0.0"
+id = "artifacts/btc-polymarket"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18585
+
+[services.development]
+run = "pnpm --filter @workspace/btc-polymarket run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/btc-polymarket", "run", "build" ]
+publicDir = "artifacts/btc-polymarket/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18585"
+BASE_PATH = "/"
