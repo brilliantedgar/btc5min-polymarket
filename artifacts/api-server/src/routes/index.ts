@@ -1,10 +1,10 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
-import polymarketRouter from "./polymarket";
+import btcRouter from "./polymarket";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
-router.use(polymarketRouter);
+router.use(btcRouter);
 
 export default router;

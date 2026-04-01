@@ -2,98 +2,48 @@ import { Router, type IRouter } from "express";
 
 const router: IRouter = Router();
 
-async function fetchWithRetry(url: string, options?: RequestInit): Promise<Response> {
+async function fetchJSON(url: string): Promise<any> {
   const res = await fetch(url, {
-    ...options,
     headers: {
       Accept: "application/json",
       "User-Agent": "Mozilla/5.0 (compatible; BTCAnalyzer/1.0)",
-      ...(options?.headers || {}),
     },
   });
-  return res;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
-router.get("/polymarket/markets", async (req, res) => {
+// BTC 1-minute candles from Coinbase public API — no auth needed
+router.get("/btc/candles", async (req, res) => {
   try {
-    const params = new URLSearchParams();
-    params.set("active", "true");
-    params.set("closed", "false");
-    params.set("limit", "200");
-    if (req.query.tag) params.set("tag", req.query.tag as string);
-
-    const url = `https://gamma-api.polymarket.com/markets?${params.toString()}`;
-    const response = await fetchWithRetry(url);
-
-    if (!response.ok) {
-      res.status(response.status).json({ error: "Upstream error", status: response.status });
-      return;
-    }
-
-    const data = await response.json();
-    res.json(data);
+    const now = Math.floor(Date.now() / 1000);
+    const start = now - 90 * 60; // last 90 minutes
+    const url = `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60&start=${start}&end=${now}`;
+    const data = await fetchJSON(url);
+    // data: array of [timestamp, low, high, open, close, volume]
+    // Sort ascending by timestamp
+    const sorted = (data as number[][]).sort((a, b) => a[0] - b[0]);
+    res.json(sorted);
   } catch (err) {
-    req.log.error({ err }, "Failed to proxy Polymarket markets");
-    res.status(502).json({ error: "Failed to reach Polymarket" });
+    req.log.error({ err }, "Failed to fetch BTC candles");
+    res.status(502).json({ error: "Failed to fetch candle data" });
   }
 });
 
-router.get("/polymarket/btc-markets", async (req, res) => {
+// Current BTC spot price from Coinbase
+router.get("/btc/price", async (req, res) => {
   try {
-    // Search multiple tags to find BTC 5-min markets
-    const tags = ["crypto", "bitcoin", ""];
-    const allMarkets: any[] = [];
-    const seen = new Set<string>();
-
-    for (const tag of tags) {
-      const params = new URLSearchParams();
-      params.set("active", "true");
-      params.set("closed", "false");
-      params.set("limit", "200");
-      if (tag) params.set("tag", tag);
-
-      const url = `https://gamma-api.polymarket.com/markets?${params.toString()}`;
-      try {
-        const r = await fetchWithRetry(url);
-        if (r.ok) {
-          const data = await r.json();
-          for (const m of data) {
-            if (!seen.has(m.id)) {
-              seen.add(m.id);
-              allMarkets.push(m);
-            }
-          }
-        }
-      } catch {
-        // continue
-      }
-    }
-
-    // Filter for BTC-related markets
-    const btcMarkets = allMarkets.filter((m) => {
-      const text = `${m.question || ""} ${m.groupItemTitle || ""} ${m.slug || ""}`.toLowerCase();
-      return text.includes("btc") || text.includes("bitcoin");
-    });
-
-    res.json(btcMarkets);
-  } catch (err) {
-    req.log.error({ err }, "Failed to proxy BTC markets");
-    res.status(502).json({ error: "Failed to reach Polymarket" });
-  }
-});
-
-router.get("/polymarket/btc-price", async (req, res) => {
-  try {
-    // Fetch real BTC price from CoinGecko (no API key needed for basic)
-    const r = await fetchWithRetry(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true"
-    );
-    if (!r.ok) throw new Error("CoinGecko error");
-    const data = await r.json();
+    const [spotData, statsData] = await Promise.all([
+      fetchJSON("https://api.coinbase.com/v2/prices/BTC-USD/spot"),
+      fetchJSON("https://api.exchange.coinbase.com/products/BTC-USD/stats"),
+    ]);
     res.json({
-      price: data.bitcoin?.usd ?? null,
-      change24h: data.bitcoin?.usd_24h_change ?? null,
-      lastUpdated: data.bitcoin?.last_updated_at ?? null,
+      price: parseFloat(spotData.data?.amount ?? "0"),
+      open24h: parseFloat(statsData.open ?? "0"),
+      high24h: parseFloat(statsData.high ?? "0"),
+      low24h: parseFloat(statsData.low ?? "0"),
+      volume24h: parseFloat(statsData.volume ?? "0"),
+      change24h: ((parseFloat(spotData.data?.amount ?? "0") - parseFloat(statsData.open ?? "0")) / parseFloat(statsData.open ?? "1")) * 100,
     });
   } catch (err) {
     req.log.error({ err }, "Failed to fetch BTC price");
@@ -101,22 +51,18 @@ router.get("/polymarket/btc-price", async (req, res) => {
   }
 });
 
-router.get("/polymarket/market/:conditionId/prices", async (req, res) => {
+// Polymarket BTC markets (proxy to avoid CORS)
+router.get("/btc/polymarket-markets", async (req, res) => {
   try {
-    const { conditionId } = req.params;
-    const url = `https://clob.polymarket.com/markets/${conditionId}`;
-    const response = await fetchWithRetry(url);
-
-    if (!response.ok) {
-      res.status(response.status).json({ error: "Upstream error" });
-      return;
-    }
-
-    const data = await response.json();
-    res.json(data);
+    const data = await fetchJSON("https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=200&tag=crypto");
+    const btcMarkets = (data as any[]).filter((m) => {
+      const text = `${m.question || ""} ${m.groupItemTitle || ""}`.toLowerCase();
+      return text.includes("btc") || text.includes("bitcoin");
+    });
+    res.json(btcMarkets);
   } catch (err) {
-    req.log.error({ err }, "Failed to proxy Polymarket CLOB");
-    res.status(502).json({ error: "Failed to reach Polymarket CLOB" });
+    req.log.error({ err }, "Failed to fetch Polymarket markets");
+    res.status(502).json({ error: "Failed to reach Polymarket" });
   }
 });
 
