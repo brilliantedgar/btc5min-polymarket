@@ -23,8 +23,13 @@ import {
   Bitcoin,
   Activity,
   Zap,
+  Trophy,
+  Trash2,
+  CheckCircle2,
+  XCircle,
+  Timer,
 } from "lucide-react";
-import { usePolymarketBTC, TechnicalSignal, Candle } from "@/hooks/usePolymarket";
+import { usePolymarketBTC, TechnicalSignal, Candle, SignalRecord, WinRateStats } from "@/hooks/usePolymarket";
 
 function fmt(n: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
@@ -127,6 +132,145 @@ function RSIGauge({ rsi }: { rsi: number }) {
   );
 }
 
+function WinRatePanel({
+  stats,
+  history,
+  onClear,
+}: {
+  stats: WinRateStats;
+  history: SignalRecord[];
+  onClear: () => void;
+}) {
+  const rateColor =
+    stats.winRate >= 60 ? "#10b981" : stats.winRate >= 45 ? "#f59e0b" : stats.total === 0 ? "hsl(215 20% 50%)" : "#ef4444";
+
+  const recent = history.filter((r) => r.direction !== undefined).slice(-20).reverse();
+
+  return (
+    <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Trophy className="w-4 h-4 text-yellow-400" />
+          <h2 className="text-sm font-semibold">Signal Win Rate</h2>
+        </div>
+        {history.length > 0 && (
+          <button
+            onClick={onClear}
+            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-red-400 transition-colors"
+            title="Clear history"
+          >
+            <Trash2 className="w-3 h-3" />
+            Clear
+          </button>
+        )}
+      </div>
+
+      {/* Big win rate */}
+      <div className="flex items-end gap-4">
+        <div>
+          <div className="text-4xl font-mono font-black" style={{ color: rateColor }} data-testid="text-win-rate">
+            {stats.total === 0 ? "—" : `${stats.winRate.toFixed(0)}%`}
+          </div>
+          <div className="text-xs text-muted-foreground mt-1">Overall win rate</div>
+        </div>
+        {stats.highEdgeTotal > 0 && (
+          <div className="pb-1">
+            <div className="text-xl font-mono font-bold text-emerald-400">
+              {stats.highEdgeWinRate.toFixed(0)}%
+            </div>
+            <div className="text-xs text-muted-foreground">Edge ≥ 60 ({stats.highEdgeTotal})</div>
+          </div>
+        )}
+      </div>
+
+      {/* Counts */}
+      <div className="grid grid-cols-4 gap-2 text-center text-xs">
+        <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-lg py-2">
+          <div className="text-emerald-400 font-mono font-bold text-base">{stats.wins}</div>
+          <div className="text-muted-foreground mt-0.5">Wins</div>
+        </div>
+        <div className="bg-red-500/10 border border-red-500/20 rounded-lg py-2">
+          <div className="text-red-400 font-mono font-bold text-base">{stats.losses}</div>
+          <div className="text-muted-foreground mt-0.5">Losses</div>
+        </div>
+        <div className="bg-secondary/60 border border-border rounded-lg py-2">
+          <div className="font-mono font-bold text-base text-muted-foreground">{stats.pushes}</div>
+          <div className="text-muted-foreground mt-0.5">Pushes</div>
+        </div>
+        <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-lg py-2">
+          <div className="text-yellow-400 font-mono font-bold text-base">{stats.pending}</div>
+          <div className="text-muted-foreground mt-0.5">Pending</div>
+        </div>
+      </div>
+
+      {/* Recent signals */}
+      {recent.length > 0 ? (
+        <div className="space-y-1.5">
+          <div className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Recent Signals</div>
+          <div className="space-y-1 max-h-52 overflow-y-auto pr-1">
+            {recent.map((rec) => (
+              <div
+                key={rec.id}
+                className="flex items-center justify-between py-1.5 px-2 rounded-lg bg-secondary/30 border border-border/50"
+              >
+                <div className="flex items-center gap-2">
+                  {rec.outcome === "WIN" ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : rec.outcome === "LOSS" ? (
+                    <XCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                  ) : rec.outcome === "PUSH" ? (
+                    <Minus className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  ) : (
+                    <Timer className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                  )}
+                  <span
+                    className={`text-xs font-mono font-bold ${
+                      rec.direction === "UP" ? "text-emerald-400" : "text-red-400"
+                    }`}
+                  >
+                    {rec.direction}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {new Date(rec.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                  <span className="text-xs bg-secondary rounded px-1 font-mono text-muted-foreground">
+                    E{rec.edgeScore}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-mono">
+                  <span className="text-muted-foreground">${rec.entryPrice.toFixed(0)}</span>
+                  {rec.priceDelta !== null && (
+                    <span className={rec.priceDelta > 0 ? "text-emerald-400" : "text-red-400"}>
+                      {rec.priceDelta > 0 ? "+" : ""}${Math.abs(rec.priceDelta).toFixed(0)}
+                    </span>
+                  )}
+                  {rec.outcome && (
+                    <span
+                      className={`font-bold ${
+                        rec.outcome === "WIN"
+                          ? "text-emerald-400"
+                          : rec.outcome === "LOSS"
+                          ? "text-red-400"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {rec.outcome}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="text-xs text-muted-foreground bg-secondary/30 border border-border rounded-lg px-3 py-4 text-center">
+          No signals recorded yet. Signals are logged when Edge Score ≥ 35 and a direction is detected. Results resolve after 5 minutes.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function buildChartData(candles: Candle[]) {
   return candles.slice(-30).map((c) => ({
     time: c.time,
@@ -159,7 +303,7 @@ const PriceTooltip = ({ active, payload }: any) => {
 };
 
 export default function Dashboard() {
-  const { candles, stats, signal, loading, error, lastUpdated, refresh } = usePolymarketBTC();
+  const { candles, stats, signal, loading, error, lastUpdated, signalHistory, winRateStats, clearHistory, refresh } = usePolymarketBTC();
 
   const [nextRefresh, setNextRefresh] = useState(30);
 
@@ -446,8 +590,8 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* Bottom 2-col */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Bottom 3-col */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* How to use */}
                 <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
                   <div className="flex items-center gap-2">
@@ -477,6 +621,9 @@ export default function Dashboard() {
                     </div>
                   </div>
                 </div>
+
+                {/* Win Rate */}
+                <WinRatePanel stats={winRateStats} history={signalHistory} onClear={clearHistory} />
 
                 {/* 24h stats */}
                 <div className="bg-card border border-border rounded-2xl p-5 space-y-3">
