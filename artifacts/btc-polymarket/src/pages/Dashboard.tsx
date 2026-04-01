@@ -302,8 +302,123 @@ const PriceTooltip = ({ active, payload }: any) => {
   return null;
 };
 
+const ROUND_SECS = 300; // 5 minutes
+
+function usePolyCountdown() {
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const roundMs = ROUND_SECS * 1000;
+      const roundEnd = (Math.floor(now / roundMs) + 1) * roundMs;
+      setSecondsLeft(Math.ceil((roundEnd - now) / 1000));
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, []);
+  return secondsLeft;
+}
+
+function CountdownRing({
+  secondsLeft,
+  size = 72,
+  strokeWidth = 5,
+  showLabel = true,
+}: {
+  secondsLeft: number;
+  size?: number;
+  strokeWidth?: number;
+  showLabel?: boolean;
+}) {
+  const r = (size - strokeWidth) / 2;
+  const circ = 2 * Math.PI * r;
+  const progress = Math.max(0, Math.min(1, secondsLeft / ROUND_SECS));
+  const offset = circ * (1 - progress);
+
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = secondsLeft % 60;
+  const timeStr = `${mins}:${String(secs).padStart(2, "0")}`;
+
+  const color =
+    secondsLeft > 120 ? "#10b981" : secondsLeft > 60 ? "#f59e0b" : "#ef4444";
+  const glowColor =
+    secondsLeft > 120 ? "rgba(16,185,129,0.35)" : secondsLeft > 60 ? "rgba(245,158,11,0.35)" : "rgba(239,68,68,0.45)";
+
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+        <svg width={size} height={size} style={{ transform: "rotate(-90deg)", overflow: "visible" }}>
+          {/* Track */}
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="hsl(217 33% 17%)"
+            strokeWidth={strokeWidth}
+          />
+          {/* Progress arc */}
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={offset}
+            style={{
+              transition: "stroke-dashoffset 0.5s linear, stroke 0.5s ease",
+              filter: `drop-shadow(0 0 6px ${glowColor})`,
+            }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5">
+          <span
+            className="font-mono font-black leading-none tabular-nums"
+            style={{ fontSize: size * 0.22, color }}
+            data-testid="text-countdown"
+          >
+            {timeStr}
+          </span>
+          {showLabel && (
+            <span className="text-muted-foreground leading-none" style={{ fontSize: size * 0.13 }}>
+              left
+            </span>
+          )}
+        </div>
+      </div>
+      {showLabel && (
+        <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Round</span>
+      )}
+    </div>
+  );
+}
+
+function HeaderCountdown({ secondsLeft }: { secondsLeft: number }) {
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = secondsLeft % 60;
+  const timeStr = `${mins}:${String(secs).padStart(2, "0")}`;
+  const color = secondsLeft > 120 ? "text-emerald-400" : secondsLeft > 60 ? "text-yellow-400" : "text-red-400";
+  const borderColor = secondsLeft > 120 ? "border-emerald-500/30 bg-emerald-500/10" : secondsLeft > 60 ? "border-yellow-500/30 bg-yellow-500/10" : "border-red-500/40 bg-red-500/10";
+
+  return (
+    <div className={`flex items-center gap-2 border rounded-lg px-3 py-1.5 ${borderColor}`}>
+      <Timer className={`w-3.5 h-3.5 shrink-0 ${color}`} />
+      <span className={`font-mono font-black text-sm tabular-nums ${color}`} data-testid="text-countdown-header">
+        {timeStr}
+      </span>
+      <span className="text-xs text-muted-foreground hidden sm:inline">round</span>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { candles, stats, signal, loading, error, lastUpdated, signalHistory, winRateStats, clearHistory, refresh } = usePolymarketBTC();
+
+  const secondsLeft = usePolyCountdown();
 
   const [nextRefresh, setNextRefresh] = useState(30);
 
@@ -358,6 +473,7 @@ export default function Dashboard() {
                 </span>
               </div>
             )}
+            <HeaderCountdown secondsLeft={secondsLeft} />
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock className="w-3 h-3" />
               <span>~{nextRefresh}s</span>
@@ -413,7 +529,12 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                <SignalCard signal={signal} />
+                <div className="flex items-center gap-4">
+                  <div className="flex-1">
+                    <SignalCard signal={signal} />
+                  </div>
+                  <CountdownRing secondsLeft={secondsLeft} size={80} strokeWidth={5} showLabel={true} />
+                </div>
                 <EdgeMeter score={signal.edgeScore} />
 
                 <div className="text-xs text-muted-foreground bg-secondary/40 border border-border rounded-lg px-3 py-2">
